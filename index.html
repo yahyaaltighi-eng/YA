@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>منظومة شؤون الطلبة - إصدار الوثائق</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: { extend: { fontFamily: { sans: ['Tajawal', 'sans-serif'], } } }
+        }
+    </script>
+    
+    <!-- مكتبة قراءة ملفات الإكسيل (SheetJS) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+    <!-- خطوط جوجل -->
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800;900&family=Tajawal:wght@400;500;700&family=Orbitron:wght@500;700&display=swap" rel="stylesheet">
+    
+    <style>
+        /* إعدادات الشاشة */
+        body {
+            margin: 0; padding: 0; height: 100vh; display: flex; overflow: hidden;
+            background-color: #f1f5f9; transition: background-color 0.3s;
+        }
+        body.dark { background-color: #0f172a; }
+
+        #preview-wrapper {
+            flex-grow: 1; overflow-y: auto; overflow-x: hidden; display: flex;
+            justify-content: center; align-items: flex-start; padding: 40px 0; position: relative;
+        }
+
+        /* --- إعدادات الورقة A4 الهندسية (الأساس) --- */
+        .paper-template {
+            width: 794px !important; min-width: 794px !important;
+            height: 1123px !important; min-height: 1123px !important;
+            background-color: white !important;
+            box-shadow: 0 15px 50px rgba(0,0,0,0.5); 
+            transform-origin: top center;
+            font-family: 'Sultan Medium', 'Sultan', 'Cairo', Arial, sans-serif; 
+            color: black !important; padding: 40px; box-sizing: border-box; position: relative;
+        }
+
+        .inner-border { border: 1.5px solid black; width: 100%; height: 100%; position: relative; box-sizing: border-box; }
+
+        .title-box-container {
+            border: 2px solid black; display: inline-block; box-shadow: 4px 4px 0px black; 
+            background-color: white; background-image: radial-gradient(circle, #555 1.5px, transparent 1.5px);
+            background-size: 6px 6px; padding: 6px 60px; position: absolute; top: 170px; left: 50%; transform: translateX(-50%);
+        }
+        .title-box-container span { background-color: transparent !important; font-size: 28px; font-weight: 900; padding: 0; white-space: nowrap; }
+
+        .official-line { border-bottom: 2.5px dotted #222; text-align: center; font-weight: 700; padding-bottom: 2px; min-height: 28px; display: inline-block; }
+        .datetime-table { font-size: 14px; font-weight: 800; border-spacing: 0; border-collapse: collapse; }
+        .datetime-table td { padding-bottom: 8px; }
+        .heavy-bold { font-weight: 800; }
+        .extra-heavy-bold { font-weight: 900; }
+
+        /* القائمة الجانبية */
+        .sidebar { width: 390px; min-width: 390px; z-index: 10; display: flex; flex-direction: column; height: 100%; transition: all 0.3s ease; }
+        .custom-input { width: 100%; border: 1.5px solid #cbd5e1; border-radius: 0.5rem; padding: 0.65rem 1rem; font-weight: 500; outline: none; transition: all 0.2s ease-in-out; }
+        .dark .custom-input { background-color: #1e293b; border-color: #334155; color: #f8fafc; }
+        .custom-input:focus { border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2); }
+        .digital-clock { font-family: 'Orbitron', sans-serif; letter-spacing: 2px; }
+        .custom-dropdown-list { max-height: 200px; overflow-y: auto; position: absolute; width: 100%; z-index: 50; border-radius: 0.5rem; box-shadow: 0 10px 25px rgba(0,0,0,0.2); }
+        
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        .dark ::-webkit-scrollbar-thumb { background: #475569; }
+
+        /* حاوية الطباعة الجماعية (مخفية إلا وقت الطباعة) */
+        #batch-print-container { display: none; }
+
+        /* --- إعدادات الطباعة العنيفة لحل مشكلة الموبايل والطباعة الجماعية --- */
+        @media print {
+            @page { size: A4 portrait; margin: 0 !important; }
+            html, body { 
+                height: auto !important; overflow: visible !important; display: block !important; 
+                background: white !important; margin: 0 !important; padding: 0 !important;
+            }
+            .sidebar { display: none !important; }
+            
+            /* وقت الطباعة الفردية */
+            body:not(.is-batch-printing) #preview-wrapper { 
+                padding: 0 !important; display: block !important; overflow: visible !important; position: static !important; height: auto !important;
+            }
+            body:not(.is-batch-printing) #a4-paper {
+                transform: none !important; /* إلغاء الزوم نهائياً لحل مشكلة الموبايل */
+                width: 210mm !important; height: 297mm !important; margin: 0 auto !important;
+                padding: 10mm !important; box-shadow: none !important; page-break-after: avoid !important;
+            }
+
+            /* وقت الطباعة الجماعية */
+            body.is-batch-printing #preview-wrapper { display: none !important; }
+            body.is-batch-printing #batch-print-container { display: block !important; }
+            .batch-paper {
+                transform: none !important; width: 210mm !important; height: 297mm !important;
+                margin: 0 !important; padding: 10mm !important; box-shadow: none !important;
+                page-break-after: always !important; /* فاصل صفحات بين كل شهادة */
+            }
+            .batch-paper:last-child { page-break-after: avoid !important; }
+        }
+    </style>
+</head>
+<body class="text-slate-800 dark:text-slate-200">
+
+    <!-- لوحة التحكم الجانبية -->
+    <div class="sidebar bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 overflow-y-auto relative">
+        
+        <div class="p-5 bg-gradient-to-br from-blue-700 to-indigo-900 text-white shadow-lg relative overflow-hidden flex-shrink-0">
+            <!-- زخرفة خلفية -->
+            <svg class="absolute -right-10 -bottom-10 opacity-10 w-48 h-48" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3L1 9L4 10.63V17L12 21L20 17V10.63L23 9L12 3ZM12 18.8L6 15.8V11.71L12 14.96L18 11.71V15.8L12 18.8Z"/></svg>
+            
+            <div class="flex justify-between items-start relative z-10">
+                <div>
+                    <h2 class="text-xl font-bold flex items-center gap-2">
+                        <div class="bg-white/20 p-1.5 rounded-lg backdrop-blur-md border border-white/30 shadow-inner">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9.5a2.5 2.5 0 00-2.5-2.5H14" /></svg>
+                        </div>
+                        إصدار الوثائق
+                    </h2>
+                </div>
+                <button onclick="toggleDarkMode()" class="p-2 bg-white/10 hover:bg-white/20 rounded-full transition-colors">
+                    <svg id="theme-icon" xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" /></svg>
+                </button>
+            </div>
+
+            <!-- الساعة وعداد الطباعة -->
+            <div class="mt-4 flex gap-2 relative z-10">
+                <div class="bg-black/30 rounded-lg p-2 border border-white/10 flex-1 flex flex-col items-center justify-center backdrop-blur-sm">
+                    <span id="live-clock" class="digital-clock text-sm font-bold text-blue-100" dir="ltr">00:00:00</span>
+                    <span class="text-[10px] font-bold text-blue-300 mt-0.5" id="live-date">2026/02/28</span>
+                </div>
+                <div class="bg-blue-600/50 rounded-lg p-2 border border-white/20 flex-1 flex flex-col items-center justify-center backdrop-blur-sm">
+                    <span id="printCounter" class="digital-clock text-sm font-bold text-white">0</span>
+                    <span class="text-[10px] font-bold text-blue-100 mt-0.5">وثيقة مُصدرة</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="p-5 flex flex-col gap-4 flex-grow relative z-10">
+            
+            <!-- إعدادات الوثيقة -->
+            <div class="flex gap-2">
+                <div class="w-1/2">
+                    <label class="block text-[13px] font-bold mb-1 opacity-90">نوع المستند</label>
+                    <select id="docType" class="custom-input cursor-pointer py-2 text-sm" onchange="updatePreview()">
+                        <option value="level">إثبات مستوى</option>
+                        <option value="conduct">حسن سيرة وسلوك</option>
+                        <option value="both">إثبات مستوى وسيرة</option>
+                    </select>
+                </div>
+                <div class="w-1/2">
+                    <label class="block text-[13px] font-bold mb-1 opacity-90 text-blue-600 dark:text-blue-400">نوع الخط</label>
+                    <select id="fontSelector" class="custom-input cursor-pointer py-2 text-sm border-blue-300 dark:border-blue-700" onchange="changeFont()">
+                        <option value="sultan">خط سلطان (رسمي)</option>
+                        <option value="cairo">خط كايرو (Cairo)</option>
+                        <option value="tajawal">خط تجوال (Tajawal)</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- اسم الطالب والجنس -->
+            <div class="flex gap-2">
+                <div class="w-2/3 relative">
+                    <label class="block text-[13px] font-bold mb-1 opacity-90">اسم الطالب (رباعي)</label>
+                    <div class="relative">
+                        <input type="text" id="studentName" value="أبريك عزالدين عبدالقادر يونس" class="custom-input pr-8 py-2 text-sm" oninput="updatePreview()">
+                        <button onclick="clearStudentName()" class="absolute right-2 top-2 p-0.5 text-slate-400 hover:text-red-500 transition-colors bg-white dark:bg-slate-800" title="مسح الاسم">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" /></svg>
+                        </button>
+                    </div>
+                </div>
+                <div class="w-1/3">
+                    <label class="block text-[13px] font-bold mb-1 opacity-90">الجنس</label>
+                    <select id="studentGender" class="custom-input cursor-pointer py-2 text-sm px-1" onchange="updatePreview()">
+                        <option value="M">ذكر 👨‍🎓</option>
+                        <option value="F">أنثى 👩‍🎓</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="flex gap-2">
+                <div class="w-1/2">
+                    <label class="block text-[13px] font-bold mb-1 opacity-90">مراقبة التربية</label>
+                    <input type="text" id="educationOffice" value="شؤون التربية والتعليم - سلوق" class="custom-input py-2 text-sm" oninput="updatePreview()">
+                </div>
+                <div class="w-1/2">
+                    <label class="block text-[13px] font-bold mb-1 opacity-90">اسم المدرسة</label>
+                    <input type="text" id="schoolName" value="مدرسة عبدالرحمن الغافقي" class="custom-input py-2 text-sm" oninput="updatePreview()">
+                </div>
+            </div>
+
+            <div class="flex gap-2">
+                <!-- الصفوف المحدثة -->
+                <div class="w-1/2">
+                    <label class="block text-[13px] font-bold mb-1 opacity-90">الصف</label>
+                    <select id="grade" class="custom-input cursor-pointer py-2 text-sm" onchange="updatePreview()">
+                        <option value="الأول">الأول</option><option value="الثاني">الثاني</option><option value="الثالث">الثالث</option>
+                        <option value="الرابع">الرابع</option><option value="الخامس">الخامس</option><option value="السادس">السادس</option>
+                        <option value="السابع">السابع</option><option value="الثامن">الثامن</option><option value="التاسع" selected>التاسع</option>
+                        <option value="الأول ثانوي">الأول ثانوي</option><option value="الثاني ثانوي">الثاني ثانوي</option><option value="الثالث ثانوي">الثالث ثانوي</option>
+                        <option value=""></option>
+                    </select>
+                </div>
+                
+                <div class="w-1/2 relative">
+                    <label class="block text-[13px] font-bold mb-1 opacity-90">العام الدراسي</label>
+                    <div class="relative">
+                        <input type="text" id="academicYear" value="2026 / 2025" dir="ltr" class="custom-input text-center pr-6 py-2 text-sm font-bold" oninput="updatePreview()" autocomplete="off">
+                        <button onclick="toggleYearDropdown()" class="absolute right-1 top-2 text-slate-400 hover:text-blue-500">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" /></svg>
+                        </button>
+                    </div>
+                    <ul id="yearDropdown" class="custom-dropdown-list hidden bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 mt-1"></ul>
+                </div>
+            </div>
+
+            <div>
+                <label class="block text-[13px] font-bold mb-1 opacity-90">يعتمد مدير المدرسة</label>
+                <input type="text" id="principalName" value="علي محمد بوضياء" class="custom-input py-2 text-sm" oninput="updatePreview()">
+            </div>
+
+            <!-- قسم الطباعة الجماعية (إكسيل) -->
+            <div class="mt-2 p-3 border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-900/20 rounded-xl">
+                <label class="block text-[13px] font-bold mb-2 text-emerald-800 dark:text-emerald-300 flex items-center gap-1">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clip-rule="evenodd" /></svg>
+                    طباعة جماعية (Excel)
+                </label>
+                <input type="file" id="excelFile" accept=".xlsx, .xls" class="hidden" onchange="handleExcelUpload(event)">
+                <button onclick="document.getElementById('excelFile').click()" class="w-full bg-white dark:bg-slate-800 border border-emerald-400 text-emerald-700 dark:text-emerald-400 font-bold py-2 rounded-lg text-sm hover:bg-emerald-100 dark:hover:bg-emerald-800/50 transition-colors">
+                    اختر ملف إكسيل (العمود الأول = الأسماء)
+                </button>
+                <div id="excelStatus" class="text-xs text-center mt-2 font-bold text-emerald-600 hidden"></div>
+                
+                <!-- زر الطباعة الجماعية (مخفي حتى يتم رفع الملف) -->
+                <button id="batchPrintBtn" onclick="executeBatchPrint()" class="mt-2 w-full hidden bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold py-2.5 rounded-lg text-sm shadow-lg transform transition hover:-translate-y-0.5">
+                    طباعة جميع الطلبة دفعة واحدة 🖨️
+                </button>
+            </div>
+
+            <!-- زر الطباعة الفردية الأساسي -->
+            <button onclick="handleSinglePrint()" class="mt-auto w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold py-3.5 rounded-xl flex justify-center items-center gap-2 text-base shadow-lg transform transition hover:-translate-y-0.5">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
+                طباعة الشهادة الحالية
+            </button>
+        </div>
+    </div>
+
+    <!-- حاوية العرض المفردة (العرض المباشر) -->
+    <div id="preview-wrapper">
+        <div id="a4-paper" class="paper-template">
+            <!-- المحتوى الداخلي للورقة سيتم حقنه وبناؤه بواسطة الجافاسكربت للحفاظ على نظافة الكود وإمكانية الاستنساخ -->
+        </div>
+    </div>
+
+    <!-- حاوية الطباعة الجماعية (لا تظهر إلا في الطابعة) -->
+    <div id="batch-print-container"></div>
+
+    <script>
+        // --- 1. بناء هيكل الورقة (Template Generator) ---
+        // هذه الدالة تصنع الورقة. فصلناها هنا لنتمكن من صنع ورقة واحدة للعرض، أو 100 ورقة للطباعة الجماعية.
+        function generatePaperHTML(data) {
+            const docType = document.getElementById('docType').value;
+            const gender = document.getElementById('studentGender').value;
+            const emptySpace = '\u00A0'; 
+            
+            const office = data.office || emptySpace;
+            const school = data.school || emptySpace;
+            const name = data.name || emptySpace;
+            const grade = data.grade || emptySpace;
+            const year = data.year || emptySpace;
+            const principal = data.principal || emptySpace;
+            const printDate = data.printDate;
+            const printTime = data.printTime;
+
+            let titleTxt = '';
+            let sentence1 = gender === 'M' ? 'تشهد إدارة المدرسة بأن الطالب :' : 'تشهد إدارة المدرسة بأن الطالبة :';
+            let sentence3 = '';
+            let displaySentence3 = 'none';
+            let finalSentence = gender === 'M' 
+                ? 'أعطيت له هذه الشهادة بناءً على طلبه لاستعمالها فيما يخوله له القانون' 
+                : 'أعطيت لها هذه الشهادة بناءً على طلبها لاستعمالها فيما يخولها لها القانون';
+
+            if (docType === 'level') {
+                titleTxt = 'إثبات مستوى'; 
+            } else if (docType === 'conduct') {
+                titleTxt = 'حسن سيرة وسلوك';
+                sentence3 = gender === 'M' ? 'وكان حسن السيرة والسلوك خلال دراسته.' : 'وكانت حسنة السيرة والسلوك خلال دراستها.'; 
+                displaySentence3 = 'block';
+            } else if (docType === 'both') {
+                titleTxt = 'إثبات مستوى وسيرة وسلوك'; 
+                sentence3 = gender === 'M' ? 'وأنه يتمتع بحسن السيرة والسلوك.' : 'وأنها تتمتع بحسن السيرة والسلوك.';
+                displaySentence3 = 'block'; 
+            }
+
+            return `
+                <div class="inner-border">
+                    <div class="heavy-bold" style="text-align: center; font-size: 21px; line-height: 1.8; margin-top: 25px;">
+                        <div>دولة ليبيا</div>
+                        <div>وزارة التربية والتعليم - <span>${office}</span></div>
+                        <div>${school}</div>
+                    </div>
+                    <div class="title-box-container">
+                        <span>${titleTxt}</span>
+                    </div>
+                    <div style="position: absolute; left: 35px; top: 260px;">
+                        <table class="datetime-table">
+                            <tr>
+                                <td style="white-space: nowrap; padding-left: 10px;">تاريخ الطباعة :</td>
+                                <td class="official-line" style="width: 100px; font-size: 13px; display: table-cell;">${printDate}</td>
+                            </tr>
+                            <tr>
+                                <td style="white-space: nowrap; padding-left: 10px;">وقت الطباعة :</td>
+                                <td class="official-line" style="width: 100px; font-size: 13px; display: table-cell;" dir="ltr">${printTime}</td>
+                            </tr>
+                        </table>
+                    </div>
+                    <div style="position: absolute; top: 360px; left: 0; right: 0; bottom: 260px; padding: 0 40px; display: flex; flex-direction: column;">
+                        <div class="extra-heavy-bold" style="text-align: right; font-size: 24px;">
+                            إلى من يهمه الأمر ، ، ،
+                        </div>
+                        <div style="margin-top: 55px; font-size: 20px;">
+                            <table style="width: 100%; border-spacing: 0;">
+                                <tr>
+                                    <td class="heavy-bold" style="white-space: nowrap; width: 1%; padding-left: 10px;">${sentence1}</td>
+                                    <td style="width: 99%;"><div class="official-line" style="width: 100%;">${name}</div></td>
+                                </tr>
+                            </table>
+                            <table style="width: 100%; border-spacing: 0; margin-top: 35px; table-layout: auto;">
+                                <tr>
+                                    <td class="heavy-bold" style="white-space: nowrap; width: 1%; padding-left: 10px;">من ضمن طلبة الصف :</td>
+                                    <td style="width: 30%;"><div class="official-line" style="min-width: 120px; width: 100%;">${grade}</div></td>
+                                    <td class="heavy-bold" style="white-space: nowrap; width: 1%; padding-right: 15px; padding-left: 10px;">للعام الدراسي :</td>
+                                    <td style="width: 50%;"><div class="official-line" style="min-width: 150px; width: 100%; direction: ltr; unicode-bidi: bidi-override;">${year}</div></td>
+                                </tr>
+                            </table>
+                            <div class="heavy-bold" style="display: ${displaySentence3}; text-align: center; margin-top: 40px;">${sentence3}</div>
+                        </div>
+                        <div style="flex-grow: 1; display: flex; align-items: center; justify-content: center;">
+                            <div class="heavy-bold" style="font-size: 20px; text-align: center; width: 100%;">
+                                ${finalSentence}
+                            </div>
+                        </div>
+                    </div>
+                    <div style="position: absolute; left: 50px; bottom: 150px; width: 250px; text-align: center;">
+                        <div class="extra-heavy-bold" style="font-size: 20px; margin-bottom: 25px;">يعتمد مدير المدرسة</div>
+                        <div class="official-line" style="font-size: 22px; width: 100%; display: inline-block;">${principal}</div>
+                    </div>
+                    <div class="heavy-bold" style="position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%);">
+                        <div style="border: 2px solid black; padding: 5px 60px; font-size: 15px; background-color: white; white-space: nowrap;">
+                            جميع الحقوق محفوظة لمنظومة شؤون الطلبة والامتحانات
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // --- 2. البيانات والأدوات الأساسية ---
+        let printSessionCount = 0;
+        let batchStudentsList = []; // مصفوفة لتخزين أسماء الإكسيل
+        let currentDateTime = { date: '', time: '' };
+
+        function updatePreview() {
+            const data = {
+                office: document.getElementById('educationOffice').value.trim(),
+                school: document.getElementById('schoolName').value.trim(),
+                name: document.getElementById('studentName').value.trim(),
+                grade: document.getElementById('grade').value,
+                year: document.getElementById('academicYear').value.trim(),
+                principal: document.getElementById('principalName').value.trim(),
+                printDate: currentDateTime.date,
+                printTime: currentDateTime.time
+            };
+            document.getElementById('a4-paper').innerHTML = generatePaperHTML(data);
+        }
+
+        // --- 3. تغيير نوع الخط (Font Selector) ---
+        function changeFont() {
+            const font = document.getElementById('fontSelector').value;
+            const paper = document.getElementById('a4-paper');
+            if (font === 'sultan') {
+                paper.style.fontFamily = "'Sultan Medium', 'Sultan', 'Cairo', Arial, sans-serif";
+            } else if (font === 'cairo') {
+                paper.style.fontFamily = "'Cairo', Arial, sans-serif";
+            } else if (font === 'tajawal') {
+                paper.style.fontFamily = "'Tajawal', Arial, sans-serif";
+            }
+            // سنحتاج تطبيق هذا على الأوراق الجماعية أثناء الطباعة أيضاً
+        }
+
+        // --- 4. دالة الطباعة المفردة القوية للموبايل والكمبيوتر ---
+        function handleSinglePrint() {
+            printSessionCount++;
+            document.getElementById('printCounter').innerText = printSessionCount;
+            // إزالة كلاس الطباعة الجماعية للتأكد من طباعة ورقة واحدة فقط
+            document.body.classList.remove('is-batch-printing');
+            window.print();
+        }
+
+        // --- 5. ميزة الإكسيل والطباعة الجماعية 🚀 ---
+        function handleExcelUpload(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(evt) {
+                const data = new Uint8Array(evt.target.result);
+                const workbook = XLSX.read(data, {type: 'array'});
+                const firstSheetName = workbook.SheetNames[0];
+                const worksheet = workbook.Sheets[firstSheetName];
+                const json = XLSX.utils.sheet_to_json(worksheet, {header: 1});
+                
+                // استخراج العمود الأول وتجاهل الفراغات
+                batchStudentsList = json.map(row => row[0]).filter(name => name && typeof name === 'string' && name.trim() !== '');
+                
+                const statusDiv = document.getElementById('excelStatus');
+                const btn = document.getElementById('batchPrintBtn');
+                
+                if (batchStudentsList.length > 0) {
+                    statusDiv.innerHTML = `✅ تم سحب ${batchStudentsList.length} طالب بنجاح!`;
+                    statusDiv.classList.remove('hidden');
+                    btn.classList.remove('hidden');
+                } else {
+                    statusDiv.innerHTML = `❌ لم يتم العثور على أسماء في العمود الأول!`;
+                    statusDiv.classList.remove('hidden');
+                    statusDiv.classList.replace('text-emerald-600', 'text-red-600');
+                    btn.classList.add('hidden');
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function executeBatchPrint() {
+            if (batchStudentsList.length === 0) return;
+            
+            const batchContainer = document.getElementById('batch-print-container');
+            batchContainer.innerHTML = ''; // تفريغ الحاوية
+            
+            // قراءة الخط الحالي لتطبيقه على كل الأوراق
+            const font = document.getElementById('fontSelector').value;
+            let fontFamilyStyle = "'Sultan Medium', 'Sultan', 'Cairo', Arial, sans-serif";
+            if(font === 'cairo') fontFamilyStyle = "'Cairo', Arial, sans-serif";
+            if(font === 'tajawal') fontFamilyStyle = "'Tajawal', Arial, sans-serif";
+
+            // البيانات الثابتة
+            const staticData = {
+                office: document.getElementById('educationOffice').value.trim(),
+                school: document.getElementById('schoolName').value.trim(),
+                grade: document.getElementById('grade').value,
+                year: document.getElementById('academicYear').value.trim(),
+                principal: document.getElementById('principalName').value.trim(),
+                printDate: currentDateTime.date,
+                printTime: currentDateTime.time
+            };
+
+            // بناء أوراق بعدد الطلبة
+            batchStudentsList.forEach(studentName => {
+                let paperDiv = document.createElement('div');
+                paperDiv.className = 'paper-template batch-paper';
+                paperDiv.style.fontFamily = fontFamilyStyle;
+                
+                // دمج البيانات الثابتة مع اسم الطالب
+                const paperData = { ...staticData, name: studentName.trim() };
+                paperDiv.innerHTML = generatePaperHTML(paperData);
+                batchContainer.appendChild(paperDiv);
+            });
+
+            // تحديث العداد
+            printSessionCount += batchStudentsList.length;
+            document.getElementById('printCounter').innerText = printSessionCount;
+
+            // إعطاء الجسم كلاس الطباعة الجماعية لإخفاء العرض العادي وإظهار الجماعي أثناء الطباعة
+            document.body.classList.add('is-batch-printing');
+            
+            // تأخير بسيط جداً للسماح للمتصفح برسم الأوراق قبل استدعاء نافذة الطباعة
+            setTimeout(() => {
+                window.print();
+            }, 300);
+        }
+
+        // تنظيف بعد إغلاق نافذة الطباعة
+        window.addEventListener('afterprint', () => {
+            document.body.classList.remove('is-batch-printing');
+            document.getElementById('batch-print-container').innerHTML = ''; // توفير الذاكرة
+        });
+
+
+        // --- باقي الميزات (الساعة، الزوم، القوائم) ---
+        const yearDropdown = document.getElementById('yearDropdown');
+        const academicYearInput = document.getElementById('academicYear');
+        let yearsHTML = '';
+        for (let y = 2026; y >= 2007; y--) {
+            yearsHTML += `<li class="px-4 py-1.5 hover:bg-blue-100 dark:hover:bg-slate-700 cursor-pointer text-center font-bold text-sm" dir="ltr" onclick="selectYear('${y+1} / ${y}')">${y+1} / ${y}</li>`;
+        }
+        yearDropdown.innerHTML = yearsHTML;
+
+        function toggleYearDropdown() { yearDropdown.classList.toggle('hidden'); }
+        function selectYear(val) { academicYearInput.value = val; yearDropdown.classList.add('hidden'); updatePreview(); }
+        
+        document.addEventListener('click', function(e) {
+            if (!academicYearInput.contains(e.target) && !e.target.closest('button')) { yearDropdown.classList.add('hidden'); }
+        });
+
+        function clearStudentName() {
+            const input = document.getElementById('studentName');
+            input.value = ''; input.focus(); updatePreview();
+        }
+
+        function toggleDarkMode() {
+            document.body.classList.toggle('dark');
+            const isDark = document.body.classList.contains('dark');
+            const icon = document.getElementById('theme-icon');
+            icon.innerHTML = isDark 
+                ? `<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />` 
+                : `<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />`;
+        }
+
+        function updateLiveClock() {
+            const now = new Date();
+            let hours = now.getHours();
+            const mins = String(now.getMinutes()).padStart(2, '0');
+            const secs = String(now.getSeconds()).padStart(2, '0');
+            const ampm = hours >= 12 ? 'PM' : 'AM';
+            hours = hours % 12; hours = hours ? hours : 12; 
+            document.getElementById('live-clock').innerText = `${String(hours).padStart(2, '0')}:${mins}:${secs} ${ampm}`;
+
+            const year = now.getFullYear();
+            const month = String(now.getMonth() + 1).padStart(2, '0');
+            const day = String(now.getDate()).padStart(2, '0');
+            
+            currentDateTime.date = `${year}/${month}/${day}`;
+            currentDateTime.time = `${String(hours).padStart(2, '0')}:${mins} ${ampm}`;
+            
+            document.getElementById('live-date').innerText = currentDateTime.date;
+            
+            // تحديث العرض المباشر فقط إذا لم نكن في وضع الطباعة الجماعية
+            if(!document.body.classList.contains('is-batch-printing')) {
+                updatePreview();
+            }
+        }
+        setInterval(updateLiveClock, 1000); 
+
+        function scalePaperToFit() {
+            const wrapper = document.getElementById('preview-wrapper');
+            const paper = document.getElementById('a4-paper');
+            const wrapperWidth = wrapper.clientWidth;
+            if (wrapperWidth < 854) {
+                const scale = (wrapperWidth - 20) / 794;
+                paper.style.transform = `scale(${scale})`;
+                const scaledHeight = 1123 * scale;
+                wrapper.style.minHeight = `${scaledHeight + 40}px`;
+                paper.style.marginBottom = `-${1123 - scaledHeight}px`;
+            } else {
+                paper.style.transform = 'scale(1)';
+                wrapper.style.minHeight = 'auto';
+                paper.style.marginBottom = '0px';
+            }
+        }
+        window.addEventListener('resize', scalePaperToFit);
+
+        window.onload = function() {
+            updateLiveClock();
+            updatePreview();
+            scalePaperToFit(); 
+        };
+    </script>
+</body>
+</html>
